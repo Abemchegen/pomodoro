@@ -73,7 +73,7 @@ export const Navigation = ({ currentPage, onNavigate }: NavigationProps) => {
                   <Button
                     key={item.id}
                     variant={currentPage === item.id ? "default" : "ghost"}
-                    className="justify-start w-full mb-2 hover:bg-muted"
+                    className="justify-start w-full mb-2 hover:bg-primary/70"
                     onClick={() => {
                       onNavigate(item.id);
                       setMenu(false);

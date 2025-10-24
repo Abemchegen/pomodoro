@@ -9,39 +9,92 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useTimer } from "@/hooks/useTimer";
-import { Task, Settings } from "@/types/Task";
 import { useLocalStorage } from "@/hooks/useLocalStorage";
 
 export const PomodoroPage = ({ currentTaskId, settings, onTaskComplete }) => {
   const [tasks, setTasks] = useLocalStorage("pomodoro-tasks", []);
-  const [musicPlaying, setMusicPlaying] = useState(true);
+  const [musicPlaying, setMusicPlaying] = useState(false);
   const [tracks, setTracks] = useState([]);
   const [currentTrackIndex, setCurrentTrackIndex] = useState(0);
   const audioRef = useRef(null);
 
-  // Fetch tracks from public folder
+  // Fetch tracks from public folder and keep audio as object URLs (fetch->blob->URL)
   useEffect(() => {
+    let mounted = true;
+    let currentObjectUrl = null as string | null;
+
     const fetchMusic = async () => {
       try {
         const res = await fetch("/data/tracks.json");
         const data = await res.json();
+
+        if (!mounted) return;
         setTracks(data);
+
+        // If there's an audio element and at least one track, fetch first track as blob
         if (data.length && audioRef.current) {
-          audioRef.current.src = data[0].audio;
-          if (musicPlaying) audioRef.current.play().catch(console.error);
+          // Fetch the audio file as a blob and create an object URL
+          try {
+            const audioRes = await fetch(data[0].audio);
+            const blob = await audioRes.blob();
+            currentObjectUrl = URL.createObjectURL(blob);
+            // @ts-ignore - audioRef is an HTMLAudioElement
+            audioRef.current.src = currentObjectUrl;
+            if (musicPlaying) audioRef.current.play().catch(console.error);
+          } catch (err) {
+            console.error("Failed to fetch audio blob", err);
+            // Fallback to direct path if blob fetch fails
+            // @ts-ignore
+            audioRef.current.src = data[0].audio;
+          }
         }
       } catch (err) {
         console.error("Failed to load music", err);
       }
     };
+
     fetchMusic();
+
+    return () => {
+      mounted = false;
+      if (currentObjectUrl) URL.revokeObjectURL(currentObjectUrl);
+    };
   }, []);
 
-  // Auto-play on track change
+  // Auto-play on track change — fetch each track as blob and update audio src to an object URL
   useEffect(() => {
     if (tracks.length === 0 || !audioRef.current) return;
-    audioRef.current.src = tracks[currentTrackIndex].audio;
-    if (musicPlaying) audioRef.current.play().catch(console.error);
+
+    let activeObjectUrl: string | null = null;
+    let cancelled = false;
+
+    const loadTrackAsObjectUrl = async (trackUrl: string) => {
+      try {
+        const res = await fetch(trackUrl);
+        const blob = await res.blob();
+        activeObjectUrl = URL.createObjectURL(blob);
+        if (cancelled) {
+          if (activeObjectUrl) URL.revokeObjectURL(activeObjectUrl);
+          return;
+        }
+        // @ts-ignore
+        audioRef.current.src = activeObjectUrl;
+        if (musicPlaying) audioRef.current.play().catch(console.error);
+      } catch (err) {
+        console.error("Failed to load track blob", err);
+        // Fallback to direct URL
+        // @ts-ignore
+        audioRef.current.src = trackUrl;
+        if (musicPlaying) audioRef.current.play().catch(console.error);
+      }
+    };
+
+    loadTrackAsObjectUrl(tracks[currentTrackIndex].audio);
+
+    return () => {
+      cancelled = true;
+      if (activeObjectUrl) URL.revokeObjectURL(activeObjectUrl);
+    };
   }, [currentTrackIndex, tracks, musicPlaying]);
 
   const currentTask = currentTaskId
@@ -111,7 +164,9 @@ export const PomodoroPage = ({ currentTaskId, settings, onTaskComplete }) => {
       <div className="max-w-4xl mx-auto">
         {/* Header */}
         <div className="text-center mb-8">
-          <h2 className={`text-2xl font-semibold ${phaseDisplay.color} mb-2`}>
+          <h2
+            className={`text-2xl text-gradient file:font-semibold  ${phaseDisplay.color} mb-2`}
+          >
             {phaseDisplay.text}
           </h2>
           {currentTask && (
